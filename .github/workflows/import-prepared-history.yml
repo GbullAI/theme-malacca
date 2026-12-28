@@ -1,0 +1,58 @@
+name: Publish prepared Theme Malacca baseline
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "bootstrap/READY"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Reconstruct prepared Git bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat bootstrap/theme-malacca.bundle.b64.part01 bootstrap/theme-malacca.bundle.b64.part02 bootstrap/theme-malacca.bundle.b64.part03 bootstrap/theme-malacca.bundle.b64.part04 > "$RUNNER_TEMP/theme-malacca.bundle.b64"
+          base64 --decode "$RUNNER_TEMP/theme-malacca.bundle.b64" > "$RUNNER_TEMP/theme-malacca.bundle"
+          git bundle verify "$RUNNER_TEMP/theme-malacca.bundle"
+
+      - name: Validate prepared source and add it to main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone "$RUNNER_TEMP/theme-malacca.bundle" "$RUNNER_TEMP/prepared"
+          cd "$RUNNER_TEMP/prepared"
+          npm test
+          node --check src/engine.js
+          node --check src/main.js
+          git show-ref --verify refs/heads/agent/simulation
+          git show-ref --verify refs/heads/agent/world-ui
+          git show-ref --verify refs/heads/agent/qa
+          git show-ref --verify refs/heads/agent/integration
+
+          cd "$GITHUB_WORKSPACE"
+          git remote add prepared "$RUNNER_TEMP/prepared"
+          git fetch prepared refs/heads/main:refs/remotes/prepared/main
+          git fetch prepared refs/heads/agent/simulation:refs/remotes/prepared/agent/simulation
+          git fetch prepared refs/heads/agent/world-ui:refs/remotes/prepared/agent/world-ui
+          git fetch prepared refs/heads/agent/qa:refs/remotes/prepared/agent/qa
+          git fetch prepared refs/heads/agent/integration:refs/remotes/prepared/agent/integration
+
+          git merge --allow-unrelated-histories --no-edit refs/remotes/prepared/main
+          rm -rf bootstrap
+          rm -f .github/workflows/import-prepared-history.yml
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore: import Theme Malacca v0.1.0 source baseline"
+
+          git push origin HEAD:main
+          git push origin refs/remotes/prepared/agent/simulation:refs/heads/agent/simulation refs/remotes/prepared/agent/world-ui:refs/heads/agent/world-ui refs/remotes/prepared/agent/qa:refs/heads/agent/qa refs/remotes/prepared/agent/integration:refs/heads/agent/integration
